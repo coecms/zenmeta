@@ -20,6 +20,7 @@ import json
 import click
 import logging
 import sys
+from functools import wraps
 from util import (config_log, post_json, get_token, read_json, write_json,
                   get_bucket, get_records, extract_records, remove_record)
 from zenodo import set_zenodo, process_zenodo_plan, to_invenio
@@ -53,7 +54,21 @@ def zen_catch():
 @click.option('--debug', is_flag=True, default=False,
                help="Show debug info")
 @click.pass_context
-def zen(ctx, portal, production, community_id, token, debug):
+def zen(ctx, **options):
+    ctx.obj = options
+
+
+def with_portal(command):
+    """Set up the portal only after Click has parsed the subcommand."""
+    @click.pass_context
+    @wraps(command)
+    def invoke(ctx, *args, **kwargs):
+        configure_portal(ctx, **ctx.obj)
+        return command(ctx, *args, **kwargs)
+    return invoke
+
+
+def configure_portal(ctx, portal, production, community_id, token, debug):
     ctx.obj={}
     ctx.obj['log'] = config_log()
     # set up a config depending on portal and production values
@@ -74,7 +89,6 @@ def zen(ctx, portal, production, community_id, token, debug):
 
     if debug:
         ctx.obj['log'].setLevel(logging.DEBUG)
-    ctx.obj['log'].debug(f"Token: {ctx.obj['token']}") 
     ctx.obj['log'].debug(f"Portal: {ctx.obj['portal']}") 
     ctx.obj['log'].debug(f"Community: {ctx.obj['community_id']}") 
     ctx.obj['log'].debug(f"API url: {ctx.obj['url']}") 
@@ -90,7 +104,7 @@ def zen(ctx, portal, production, community_id, token, debug):
                help="Skip processing if record comes from backup")
 @click.option('--fromzen', is_flag=True, default=False,
                help="Minimal processing if record comes from zenodo")
-@click.pass_context
+@with_portal
 def upload_meta(ctx, fname, version, skip, fromzen):
     """Upload metadata from a list of records in a json input file.
 
@@ -156,7 +170,7 @@ def upload_meta(ctx, fname, version, skip, fromzen):
 @click.option('--ids', '-i', multiple=True, help="Record ids to remove")
 @click.option('--draft',  is_flag=True, default=True, help="If True " +
     "(default) remove drafts, zenodo published record cannot be removed")
-@click.pass_context
+@with_portal
 def delete_records(ctx, ids, draft):
     """Delete drafts records based on their ids
 
@@ -198,7 +212,7 @@ def delete_records(ctx, ids, draft):
               help="Id of record to upload files to")
 @click.option('--fname', '-f',  multiple=False, help="Name of text " +
               "file with paths of files to upload, 1 file x line")
-@click.pass_context
+@with_portal
 def upload_files(ctx, record_id, fname):
     """Upload files to existing record
     """
@@ -232,7 +246,7 @@ def upload_files(ctx, record_id, fname):
               help="If True list only user records")
 @click.option('--draft',  is_flag=True, default=False,
               help="If True list drafts, default is False")
-@click.pass_context
+@with_portal
 def list_records(ctx, rids, user, draft, mode):
     """List records based on input arguments
     """
@@ -269,7 +283,7 @@ def list_records(ctx, rids, user, draft, mode):
 @zen.command(name='community')
 @click.option('--record_id', '-i', 'rids', multiple=True, 
               required=True, help="Record ids to add to community")
-@click.pass_context
+@with_portal
 def community(ctx, rids):
     """Add one or more (drafts) records to a community.
 
